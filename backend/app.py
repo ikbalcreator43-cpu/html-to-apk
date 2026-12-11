@@ -9,7 +9,7 @@ the signed APK file.
 Endpoints:
     GET  /                     — health check + UI
     GET  /api/health           — JSON health
-    POST /api/build-apk        — multipart: html_file, app_name, package_name, version
+    POST /api/build-apk        — multipart: html_file, app_name, package_name, version, icon_file?
     GET  /api/apks             — list previously built APKs
     GET  /download/<filename>  — download a built APK
     GET  /api/version          — version + tool info
@@ -259,7 +259,8 @@ def _write_layout(res_dir: Path) -> None:
         '</FrameLayout>\n', encoding="utf-8")
 
 
-def _write_icons(res_dir: Path, seed: str) -> None:
+def _write_icons(res_dir: Path, seed: str, icon_png: Optional[bytes] = None) -> None:
+    """Write uploaded PNG launcher icon, or generate a default icon."""
     densities = {
         "mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96,
         "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192,
@@ -267,7 +268,7 @@ def _write_icons(res_dir: Path, seed: str) -> None:
     for folder, size in densities.items():
         d = res_dir / folder
         d.mkdir(parents=True, exist_ok=True)
-        (d / "ic_launcher.png").write_bytes(_generate_icon_png(seed, size))
+        (d / "ic_launcher.png").write_bytes(icon_png if icon_png else _generate_icon_png(seed, size))
 
 
 JAVA_SOURCE = '''package {package_name};
@@ -329,7 +330,7 @@ def _run(cmd: list[str], cwd: Optional[Path] = None,
 
 def _prepare_project(work_dir: Path, app_name: str, package: str,
                      version_code: int, version_name: str,
-                     html_content: str) -> Path:
+                     html_content: str, icon_png: Optional[bytes] = None) -> Path:
     """Stage a fresh Android project tree for compilation."""
     if work_dir.exists():
         shutil.rmtree(work_dir)
@@ -347,7 +348,7 @@ def _prepare_project(work_dir: Path, app_name: str, package: str,
     _write_manifest(src_main, package, version_code, version_name, app_name)
     _write_strings(res_dir, app_name)
     _write_layout(res_dir)
-    _write_icons(res_dir, app_name)
+    _write_icons(res_dir, app_name, icon_png)
 
     (java_dir / "MainActivity.java").write_text(
         JAVA_SOURCE.format(package_name=package), encoding="utf-8")
@@ -501,7 +502,8 @@ def _sign_apk(apk_path: Path) -> bool:
 def build_apk_from_html(html_content: str, app_name: str,
                          package_name: Optional[str] = None,
                          version_code: int = 1,
-                         version_name: str = "1.0.0") -> dict:
+                         version_name: str = "1.0.0",
+                          icon_png: Optional[bytes] = None) -> dict:
     """Build a real signed APK from raw HTML. Returns a dict with status info."""
     t0 = time.time()
     app_name = _sanitize_app_name(app_name)
@@ -525,7 +527,7 @@ def build_apk_from_html(html_content: str, app_name: str,
 
     try:
         # 1) stage project
-        _prepare_project(work_dir, app_name, package, version_code, version_name, html_content)
+        _prepare_project(work_dir, app_name, package, version_code, version_name, html_content, icon_png)
 
         # 2) compile resources
         compiled_zip = work_dir / "build" / "compiled.zip"
@@ -538,212 +540,4 @@ def build_apk_from_html(html_content: str, app_name: str,
         linked_apk = work_dir / "build" / "linked.apk"
         if not _link_apk(work_dir, compiled_zip, linked_apk,
                          package, version_code, version_name):
-            return {"success": False, "error": "aapt2 link failed",
-                    "build_id": build_id, "duration_sec": time.time() - t0}
-
-        # 4) javac
-        if not _compile_java(work_dir, package):
-            return {"success": False, "error": "javac failed",
-                    "build_id": build_id, "duration_sec": time.time() - t0}
-
-        # 5) d8 → classes.dex
-        dex_path = work_dir / "build" / "dex" / "classes.dex"
-        dex_path.parent.mkdir(parents=True, exist_ok=True)
-        if not _make_dex(work_dir, dex_path):
-            return {"success": False, "error": "d8 failed",
-                    "build_id": build_id, "duration_sec": time.time() - t0}
-
-        # 6) inject dex
-        final_apk = out_dir / f"{_sanitize_filename(app_name)}.apk"
-        shutil.copy2(linked_apk, final_apk)
-        _inject_dex(final_apk, dex_path)
-
-        # 6b) zipalign (MANDATORY before signing — Android 11+ rejects unaligned APKs)
-        aligned_tmp = final_apk.parent / "_aligned.apk"
-        _zipalign(final_apk, aligned_tmp)
-        shutil.copy2(aligned_tmp, final_apk)
-        aligned_tmp.unlink()
-
-        # 7) sign
-        if not _sign_apk(final_apk):
-            return {"success": False, "error": "apksigner failed",
-                    "build_id": build_id, "duration_sec": time.time() - t0}
-
-        return {
-            "success": True,
-            "build_id": build_id,
-            "apk_name": final_apk.name,
-            "apk_path": str(final_apk),
-            "apk_url": f"/download/{build_id}/{final_apk.name}",
-            "apk_size": final_apk.stat().st_size,
-            "package_name": package,
-            "app_name": app_name,
-            "version_code": version_code,
-            "version_name": version_name,
-            "duration_sec": round(time.time() - t0, 2),
-            "build_mode": "apk-v3-signed",
-            "built_at": datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z",
-        }
-
-    except Exception as e:
-        import traceback
-        return {"success": False, "error": str(e),
-                "traceback": traceback.format_exc(),
-                "build_id": build_id,
-                "duration_sec": time.time() - t0}
-
-
-def list_built_apks() -> list[dict]:
-    out = []
-    for p in sorted(OUTPUT_DIR.rglob("*.apk")):
-        out.append({
-            "name": p.name,
-            "build_id": p.parent.name,
-            "url": f"/download/{p.parent.name}/{p.name}",
-            "size": p.stat().st_size,
-            "modified": datetime.datetime.fromtimestamp(p.stat().st_mtime).isoformat(),
-        })
-    return out
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Flask app
-# ─────────────────────────────────────────────────────────────────────────────
-app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024  # 50MB upload
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# CORS — allow WebView apps to call this API cross-origin
-# ─────────────────────────────────────────────────────────────────────────────
-@app.after_request
-def add_cors_headers(response):
-    origin = request.headers.get("Origin", "*")
-    response.headers["Access-Control-Allow-Origin"] = origin
-    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Requested-With"
-    response.headers["Access-Control-Max-Age"] = "86400"
-    vary = response.headers.get("Vary", "")
-    if "Origin" not in vary.split(", "):
-        response.headers["Vary"] = (vary + ", Origin") if vary else "Origin"
-    return response
-
-
-@app.before_request
-def handle_preflight():
-    if request.method == "OPTIONS":
-        return ("", 204)
-
-
-@app.route("/")
-def dashboard():
-    return jsonify({
-        "name": "HTML to APK",
-        "version": "1.0.0",
-        "status": "online",
-        "endpoints": [
-            "GET  /api/health",
-            "POST /api/build-apk  (multipart: html_file, app_name, package_name?, version_name?)",
-            "GET  /api/apks",
-            "GET  /download/<build_id>/<filename>",
-            "GET  /api/version",
-        ],
-    })
-
-
-@app.route("/api/health")
-def health():
-    return jsonify({
-        "status": "ok",
-        "version": "1.0.0",
-        "tools": {
-            "aapt2": AAPT2.exists(),
-            "d8_jar": D8_JAR.exists(),
-            "apksigner": APKSIGNER_JAR.exists(),
-            "android_jar": ANDROID_JAR.exists() and ANDROID_JAR.stat().st_size > 1_000_000,
-            "keystore": KEYSTORE.exists(),
-            "jdk_javac": _ensure_jdk(),
-        },
-        "builds_count": len(list_built_apks()),
-        "timestamp": datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z",
-    })
-
-
-@app.route("/api/version")
-def version():
-    return jsonify({
-        "name": "HTML to APK",
-        "version": "1.0.0",
-        "build_mode": "apk-v3-signed",
-        "min_sdk": 24,
-        "target_sdk": 34,
-    })
-
-
-@app.route("/api/build-apk", methods=["POST"])
-def build_apk_route():
-    # Accept both multipart and JSON
-    if request.files:
-        f = request.files.get("html_file") or request.files.get("file")
-        if not f:
-            return jsonify({"success": False, "error": "html_file required"}), 400
-        try:
-            html_content = f.read().decode("utf-8", errors="replace")
-        except Exception as e:
-            return jsonify({"success": False, "error": f"cannot read html_file: {e}"}), 400
-        app_name = request.form.get("app_name", "").strip()
-        package_name = request.form.get("package_name", "").strip() or None
-        version_name = request.form.get("version_name", "1.0.0").strip() or "1.0.0"
-        version_code = int(request.form.get("version_code", 1) or 1)
-    else:
-        data = request.get_json(force=True, silent=True) or {}
-        html_content = data.get("html", "")
-        if not html_content:
-            return jsonify({"success": False, "error": "html required"}), 400
-        app_name = data.get("app_name", "").strip()
-        package_name = data.get("package_name")
-        version_name = data.get("version_name", "1.0.0") or "1.0.0"
-        version_code = int(data.get("version_code", 1) or 1)
-
-    if not app_name:
-        app_name = "MyApp"
-
-    res = build_apk_from_html(html_content, app_name, package_name, version_code, version_name)
-    code = 200 if res.get("success") else 500
-    return jsonify(res), code
-
-
-@app.route("/api/apks")
-def list_apks():
-    return jsonify({"apks": list_built_apks()})
-
-
-@app.route("/download/<build_id>/<filename>")
-def download_apk(build_id: str, filename: str):
-    if "/" in filename or "\\" in filename or "/" in build_id or "\\" in build_id:
-        return jsonify({"error": "invalid path"}), 400
-    p = OUTPUT_DIR / build_id / filename
-    if not p.exists():
-        return jsonify({"error": "file not found"}), 404
-    return send_file(p, as_attachment=True, download_name=filename,
-                     mimetype="application/vnd.android.package-archive")
-
-
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 10000))
-    print(f"╔══════════════════════════════════════════════╗", flush=True)
-    print(f"║  HTML to APK · Cloud Build Service v1.0.0   ║", flush=True)
-    print(f"║  Listening on http://0.0.0.0:{port:<5d}           ║", flush=True)
-    print(f"╚══════════════════════════════════════════════╝", flush=True)
-    print(f"\n  Pre-flight checks:", flush=True)
-    print(f"  • aapt2:        {'OK' if _ensure_aapt2() else 'MISSING'}", flush=True)
-    print(f"  • android.jar:  {'OK' if ANDROID_JAR.exists() else 'MISSING'}", flush=True)
-    print(f"  • d8.jar:       {'OK' if D8_JAR.exists() else 'MISSING'}", flush=True)
-    print(f"  • apksigner:    {'OK' if APKSIGNER_JAR.exists() else 'MISSING'}", flush=True)
-    print(f"  • JDK (javac):  {'OK' if _ensure_jdk() else 'MISSING'}", flush=True)
-    print(f"  • keystore:     {'OK' if KEYSTORE.exists() else 'will-create-on-demand'}", flush=True)
-    print(f"\n  Endpoints:\n", flush=True)
-    print(f"  • POST /api/build-apk  — build APK from HTML", flush=True)
-    print(f"  • GET  /api/apks       — list built APKs", flush=True)
-    print(f"  • GET  /download/<id>/<file> — download APK\n", flush=True)
-    app.run(host="0.0.0.0", port=port, debug=False, threaded=True)
+            retur
