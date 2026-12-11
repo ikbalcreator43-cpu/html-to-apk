@@ -1,5 +1,5 @@
 """
-html_to_apk backend — Cloud build service.
+html_to_apk backend â€” Cloud build service.
 
 Receives an HTML payload + app_name + (optional) package_name/version,
 generates a fresh Android project on disk, compiles it to a real
@@ -7,16 +7,16 @@ installable APK using aapt2 + javac + d8 + apksigner, and returns
 the signed APK file.
 
 Endpoints:
-    GET  /                     — health check + UI
-    GET  /api/health           — JSON health
-    POST /api/build-apk        — multipart: html_file, app_name, package_name, version, icon_file?
-    GET  /api/apks             — list previously built APKs
-    GET  /download/<filename>  — download a built APK
-    GET  /api/version          — version + tool info
+    GET  /                     â€” health check + UI
+    GET  /api/health           â€” JSON health
+    POST /api/build-apk        â€” multipart: html_file, app_name, package_name, version
+    GET  /api/apks             â€” list previously built APKs
+    GET  /download/<filename>  â€” download a built APK
+    GET  /api/version          â€” version + tool info
 
 Run:
     python app.py
-    # → http://0.0.0.0:10000
+    # â†’ http://0.0.0.0:10000
 """
 from __future__ import annotations
 
@@ -39,9 +39,9 @@ from flask import (
     render_template_string, abort, Response
 )
 
-# ─────────────────────────────────────────────────────────────────────────────
+# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 # Paths
-# ─────────────────────────────────────────────────────────────────────────────
+# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 PROJECT_ROOT = Path(__file__).resolve().parent
 BUILD_TOOLS = PROJECT_ROOT / "build_tools"
 AAPT2 = BUILD_TOOLS / "aapt2"
@@ -57,9 +57,9 @@ OUTPUT_DIR = PROJECT_ROOT / "_output"
 WORK_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-# ─────────────────────────────────────────────────────────────────────────────
+# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 # JDK bootstrap (auto-download portable Temurin 21 if javac is missing)
-# ─────────────────────────────────────────────────────────────────────────────
+# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 _JDK_DIR: Optional[Path] = None
 
 
@@ -105,7 +105,7 @@ def _ensure_jdk() -> bool:
            "jdk-21.0.5%2B11/OpenJDK21U-jdk_x64_linux_hotspot_21.0.5_11.tar.gz")
     try:
         if not tar_path.exists() or tar_path.stat().st_size < 1_000_000:
-            print("[JDK] Downloading Temurin 21 (200MB)…", flush=True)
+            print("[JDK] Downloading Temurin 21 (200MB)â€¦", flush=True)
             urllib.request.urlretrieve(url, tar_path)
         with tarfile.open(tar_path, "r:gz") as tf:
             tf.extractall(jdk_base)
@@ -153,9 +153,9 @@ def _ensure_keystore() -> None:
     ], check=True, capture_output=True)
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Helpers — package name, icon, manifest
-# ─────────────────────────────────────────────────────────────────────────────
+# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# Helpers â€” package name, icon, manifest
+# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 def _sanitize_app_name(s: str) -> str:
     s = (s or "").strip() or "MyApp"
     s = re.sub(r"[^A-Za-z0-9 _-]", "", s)
@@ -176,7 +176,7 @@ def _sanitize_filename(s: str) -> str:
 
 
 def _generate_icon_png(seed: str, size: int = 192) -> bytes:
-    """Pure-Python PNG icon — solid color square with white circle."""
+    """Pure-Python PNG icon â€” solid color square with white circle."""
     import zlib
     h = hashlib.md5(seed.encode()).digest()
     r, g, b = min(255, h[0] + 60), min(255, h[1] + 60), min(255, h[2] + 60)
@@ -259,8 +259,7 @@ def _write_layout(res_dir: Path) -> None:
         '</FrameLayout>\n', encoding="utf-8")
 
 
-def _write_icons(res_dir: Path, seed: str, icon_png: Optional[bytes] = None) -> None:
-    """Write uploaded PNG launcher icon, or generate a default icon."""
+def _write_icons(res_dir: Path, seed: str) -> None:
     densities = {
         "mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96,
         "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192,
@@ -268,7 +267,7 @@ def _write_icons(res_dir: Path, seed: str, icon_png: Optional[bytes] = None) -> 
     for folder, size in densities.items():
         d = res_dir / folder
         d.mkdir(parents=True, exist_ok=True)
-        (d / "ic_launcher.png").write_bytes(icon_png if icon_png else _generate_icon_png(seed, size))
+        (d / "ic_launcher.png").write_bytes(_generate_icon_png(seed, size))
 
 
 JAVA_SOURCE = '''package {package_name};
@@ -319,9 +318,9 @@ public class MainActivity extends Activity {{
 '''
 
 
-# ─────────────────────────────────────────────────────────────────────────────
+# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 # Build pipeline
-# ─────────────────────────────────────────────────────────────────────────────
+# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 def _run(cmd: list[str], cwd: Optional[Path] = None,
          timeout: int = 180) -> tuple[int, str, str]:
     proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
@@ -330,7 +329,7 @@ def _run(cmd: list[str], cwd: Optional[Path] = None,
 
 def _prepare_project(work_dir: Path, app_name: str, package: str,
                      version_code: int, version_name: str,
-                     html_content: str, icon_png: Optional[bytes] = None) -> Path:
+                     html_content: str) -> Path:
     """Stage a fresh Android project tree for compilation."""
     if work_dir.exists():
         shutil.rmtree(work_dir)
@@ -348,7 +347,7 @@ def _prepare_project(work_dir: Path, app_name: str, package: str,
     _write_manifest(src_main, package, version_code, version_name, app_name)
     _write_strings(res_dir, app_name)
     _write_layout(res_dir)
-    _write_icons(res_dir, app_name, icon_png)
+    _write_icons(res_dir, app_name)
 
     (java_dir / "MainActivity.java").write_text(
         JAVA_SOURCE.format(package_name=package), encoding="utf-8")
@@ -452,9 +451,9 @@ def _inject_dex(apk_path: Path, dex_path: Path) -> None:
 
 
 def _zipalign(in_apk: Path, out_apk: Path, alignment: int = 4) -> None:
-    """Binary-level zipalign — rewrites the ZIP so STORED entries are aligned.
+    """Binary-level zipalign â€” rewrites the ZIP so STORED entries are aligned.
 
-    MANDATORY before signing — Android 11+ silently rejects unaligned APKs
+    MANDATORY before signing â€” Android 11+ silently rejects unaligned APKs
     with the misleading "App not installed" message.
 
     Uses the binary-level implementation in zipalign.py (sibling module)
@@ -496,14 +495,13 @@ def _sign_apk(apk_path: Path) -> bool:
     return rc == 0
 
 
-# ─────────────────────────────────────────────────────────────────────────────
+# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 # Public build function
-# ─────────────────────────────────────────────────────────────────────────────
+# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 def build_apk_from_html(html_content: str, app_name: str,
                          package_name: Optional[str] = None,
                          version_code: int = 1,
-                         version_name: str = "1.0.0",
-                          icon_png: Optional[bytes] = None) -> dict:
+                         version_name: str = "1.0.0") -> dict:
     """Build a real signed APK from raw HTML. Returns a dict with status info."""
     t0 = time.time()
     app_name = _sanitize_app_name(app_name)
@@ -513,31 +511,4 @@ def build_apk_from_html(html_content: str, app_name: str,
 
     # Pre-flight checks
     if not _ensure_jdk():
-        return {"success": False, "error": "Java JDK not available and could not be installed."}
-    if not _ensure_aapt2():
-        return {"success": False, "error": "aapt2 binary not executable on this server."}
-    if not ANDROID_JAR.exists():
-        return {"success": False, "error": "android.jar framework missing."}
-
-    build_id = datetime.datetime.utcnow().strftime("%Y%m%d_%H%M%S") + "_" + hashlib.md5(
-        (app_name + package + str(t0)).encode()).hexdigest()[:6]
-    work_dir = WORK_DIR / f"build_{build_id}"
-    out_dir = OUTPUT_DIR / build_id
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    try:
-        # 1) stage project
-        _prepare_project(work_dir, app_name, package, version_code, version_name, html_content, icon_png)
-
-        # 2) compile resources
-        compiled_zip = work_dir / "build" / "compiled.zip"
-        compiled_zip.parent.mkdir(parents=True, exist_ok=True)
-        if not _compile_resources(work_dir, compiled_zip):
-            return {"success": False, "error": "aapt2 compile failed",
-                    "build_id": build_id, "duration_sec": time.time() - t0}
-
-        # 3) link → APK skeleton
-        linked_apk = work_dir / "build" / "linked.apk"
-        if not _link_apk(work_dir, compiled_zip, linked_apk,
-                         package, version_code, version_name):
-            retur
+        return {"success
